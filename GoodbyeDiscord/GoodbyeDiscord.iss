@@ -44,7 +44,7 @@ Name: "{autoprograms}\Goodbye Discord"; Filename: "{app}\GoodbyeDiscord.exe"
 Name: "{autodesktop}\Goodbye Discord"; Filename: "{app}\GoodbyeDiscord.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\GoodbyeDiscord.exe"; Description: "Launch Goodbye Discord"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\GoodbyeDiscord.exe"; Description: "Launch Goodbye Discord"; Flags: nowait postinstall skipifsilent runascurrentuser
 
 [UninstallDelete]
 Type: files; Name: "{app}\setup.install"
