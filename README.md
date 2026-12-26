@@ -6,7 +6,7 @@
 
 **Lightweight, security-hardened Windows DPI bypass client optimized for Discord and unrestricted web access.**
 
-`v2.1.2` &nbsp;·&nbsp; `.NET 10` &nbsp;·&nbsp; `Windows x64` &nbsp;·&nbsp; `10 Languages` &nbsp;·&nbsp; [`MIT License`](LICENSE)
+`v2.1.3` &nbsp;·&nbsp; `.NET 10` &nbsp;·&nbsp; `Windows x64` &nbsp;·&nbsp; `10 Languages` &nbsp;·&nbsp; [`MIT License`](LICENSE)
 
 <br />
 
@@ -36,11 +36,11 @@
 ## Quick Start
 
 1. Open the **Releases** page and choose:
-   - `GoodbyeDiscord-v2.1.2-Setup-win-x64.exe` for a standard Windows installation.
-   - `GoodbyeDiscord-v2.1.2-Portable-win-x64.zip` for a folder-based portable copy.
+   - `GoodbyeDiscord-v2.1.3-Setup-win-x64.exe` for a standard Windows installation.
+   - `GoodbyeDiscord-v2.1.3-Portable-win-x64.zip` for a folder-based portable copy.
 2. *(Optional)* Verify the archive's integrity in PowerShell:
    ```powershell
-   Get-FileHash .\GoodbyeDiscord-v2.1.2-Setup-win-x64.exe -Algorithm SHA256
+   Get-FileHash .\GoodbyeDiscord-v2.1.3-Setup-win-x64.exe -Algorithm SHA256
    ```
    Compare the result with `SHA256SUMS.txt` beside the downloaded package.
 3. Extract the entire archive into a folder.
@@ -52,7 +52,10 @@
 > The release archive is published as **self-contained**, so you do **not** need to install the .NET Runtime separately.
 
 > [!NOTE]
-> The latest published release is **v2.1.2**. The `main` branch contains the current development source for the unreleased v2.1.3; release-specific source snapshots remain available through GitHub tags and Releases.
+> The latest release is **v2.1.3**. The `main` branch contains its source; release-specific source snapshots remain available through GitHub tags and Releases.
+
+> [!IMPORTANT]
+> Existing v2.1.1 and v2.1.2 installations cannot discover updates until you manually install a reissued package or v2.1.3 once. Reissued packages have the update feed enabled. In v2.1.3, enabling **Download updates automatically** checks at startup and every six hours and downloads updates; installing one still requires confirmation.
 
 ## Build from Source
 

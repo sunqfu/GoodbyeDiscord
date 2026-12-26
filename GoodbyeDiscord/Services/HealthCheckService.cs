@@ -32,9 +32,7 @@ namespace GoodbyeDiscord.Services
             var successful = results.Count(ok => ok);
             var health = successful == Hosts.Length
                 ? ConnectionHealth.Healthy
-                : successful == 0
-                    ? ConnectionHealth.Degraded
-                    : ConnectionHealth.Degraded;
+                : ConnectionHealth.Degraded;
             return new HealthCheckResult(health, successful, Hosts.Length);
         }
 

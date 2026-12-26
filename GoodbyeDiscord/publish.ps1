@@ -24,8 +24,9 @@ if (-not [string]::IsNullOrWhiteSpace($certificateThumbprint)) {
 }
 
 Compress-Archive -Path (Join-Path $files '*') -DestinationPath $portableZip -Force
+Copy-Item $portableZip $legacyZip
 
-$iscc = Get-ChildItem 'C:\Users\sagir\AppData\Local\Programs\Inno Setup 6','C:\Program Files (x86)\Inno Setup 6','C:\Program Files\Inno Setup 6' -Filter ISCC.exe -ErrorAction SilentlyContinue |
+$iscc = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6'),'C:\Program Files (x86)\Inno Setup 6','C:\Program Files\Inno Setup 6' -Filter ISCC.exe -ErrorAction SilentlyContinue |
     Select-Object -First 1 -ExpandProperty FullName
 if (-not $iscc) { throw 'Inno Setup compiler (ISCC.exe) was not found.' }
 
@@ -41,7 +42,7 @@ if (-not [string]::IsNullOrWhiteSpace($certificateThumbprint)) {
     if ($LASTEXITCODE -ne 0) { throw 'Setup signing failed.' }
 }
 
-$checksumLines = foreach ($package in $portableZip, $setupExe) {
+$checksumLines = foreach ($package in $portableZip, $setupExe, $legacyZip) {
     $sha = Get-FileHash $package -Algorithm SHA256
     "$($sha.Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($package))"
 }
@@ -51,4 +52,5 @@ $checksumFile = Join-Path $out 'SHA256SUMS.txt'
 Write-Host "`nFolder : $files"
 Write-Host "EXE    : $(Join-Path $files 'GoodbyeDiscord.exe')"
 Write-Host "Portable: $portableZip"
+Write-Host "Legacy updater package: $legacyZip"
 Write-Host "Setup   : $setupExe"

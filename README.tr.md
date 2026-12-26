@@ -6,7 +6,7 @@
 
 **Discord ve kısıtlamasız web erişimi için optimize edilmiş, hafif ve güvenlik odaklı Windows DPI bypass istemcisi.**
 
-`v2.1.2` &nbsp;·&nbsp; `.NET 10` &nbsp;·&nbsp; `Windows x64` &nbsp;·&nbsp; `10 Dil` &nbsp;·&nbsp; [`MIT Lisansı`](LICENSE)
+`v2.1.3` &nbsp;·&nbsp; `.NET 10` &nbsp;·&nbsp; `Windows x64` &nbsp;·&nbsp; `10 Dil` &nbsp;·&nbsp; [`MIT Lisansı`](LICENSE)
 
 <br />
 
@@ -36,11 +36,11 @@
 ## Hızlı Başlangıç
 
 1. Release sayfasından uygun sürümü seçin:
-   - Standart kurulum için `GoodbyeDiscord-v2.1.2-Setup-win-x64.exe`
-   - Klasör içinde kullanılabilen sürüm için `GoodbyeDiscord-v2.1.2-Portable-win-x64.zip`
+   - Standart kurulum için `GoodbyeDiscord-v2.1.3-Setup-win-x64.exe`
+   - Klasör içinde kullanılabilen sürüm için `GoodbyeDiscord-v2.1.3-Portable-win-x64.zip`
 2. *(İsteğe bağlı)* PowerShell ile dosyanın SHA-256 özetini doğrulayın:
    ```powershell
-   Get-FileHash .\GoodbyeDiscord-v2.1.2-Setup-win-x64.exe -Algorithm SHA256
+   Get-FileHash .\GoodbyeDiscord-v2.1.3-Setup-win-x64.exe -Algorithm SHA256
    ```
    Sonucu release sayfasındaki `SHA256SUMS.txt` dosyasındaki ilgili satırla karşılaştırın.
 3. Arşivin tamamını bir klasöre çıkartın.
@@ -52,7 +52,10 @@
 > Paket **self-contained** olarak derlendiği için ayrıca .NET Runtime kurmanıza gerek yoktur.
 
 > [!NOTE]
-> Yayımlanmış en güncel sürüm **v2.1.2**'dir. `main` dalında henüz release edilmemiş v2.1.3'ün geliştirme kaynak kodu bulunur; sürümlere ait kaynak anlık görüntüleri GitHub tag'lerinde ve Releases bölümünde kalır.
+> En güncel sürüm **v2.1.3**'tür. `main` dalında bu sürümün kaynak kodu bulunur; sürümlere ait kaynak anlık görüntüleri GitHub tag'lerinde ve Releases bölümünde kalır.
+
+> [!IMPORTANT]
+> Mevcut v2.1.1 ve v2.1.2 kurulumları, yeniden yayımlanan paketlerden birini veya v2.1.3'ü elle kurana kadar güncellemeleri bulamaz. Yeniden yayımlanan paketlerde güncelleme beslemesi açıktır. v2.1.3'te **Güncellemeleri otomatik indir** seçeneğini açarsanız uygulama başlangıçta ve altı saatte bir güncellemeleri kontrol edip indirir; kurulum için yine onay gerekir.
 
 ## Kaynaktan Derleme
 

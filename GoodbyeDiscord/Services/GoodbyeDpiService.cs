@@ -84,11 +84,15 @@ namespace GoodbyeDiscord.Services
                 proc.ErrorDataReceived += OnLine;
 
                 var job = new JobObject();
+                var processStarted = false;
                 try
                 {
-                    proc.Start();
+                    if (!proc.Start())
+                        throw new InvalidOperationException("Could not start GoodbyeDPI.");
+                    processStarted = true;
                     // Immediately bind to Job Object so child dies if parent crashes.
-                    job.AssignProcess(proc);
+                    if (!job.AssignProcess(proc))
+                        throw new InvalidOperationException("Could not attach GoodbyeDPI to its process lifetime Job Object.");
                     proc.BeginOutputReadLine();
                     proc.BeginErrorReadLine();
 
@@ -108,8 +112,6 @@ namespace GoodbyeDiscord.Services
                     {
                         proc.WaitForExit(); // drain redirected output
                         var code = proc.ExitCode;
-                        proc.Dispose();
-                        job.Dispose();
                         string reason;
                         lock (output)
                         {
@@ -124,17 +126,18 @@ namespace GoodbyeDiscord.Services
                         throw new InvalidOperationException($"GoodbyeDPI exited immediately (code {code}). {reason}".Trim());
                     }
 
-                    _job = job;
-                    _process = proc;
                     proc.Exited += OnProcessExited;
                     proc.EnableRaisingEvents = true;
+                    _job = job;
+                    _process = proc;
                 }
                 catch
                 {
                     if (!ReferenceEquals(_process, proc))
                     {
-                        proc.Dispose();
                         job.Dispose();
+                        if (processStarted) Kill(proc);
+                        else proc.Dispose();
                     }
                     throw;
                 }
@@ -235,6 +238,9 @@ namespace GoodbyeDiscord.Services
         {
             var args = new List<string>();
 
+            if (s.TargetedMode && string.IsNullOrWhiteSpace(targetListPath))
+                throw new InvalidOperationException("Targeted mode requires at least one valid hostname.");
+
             if (InputValidator.IsModeset(s.Modeset))
                 args.Add(s.Modeset.Trim());
 
@@ -291,7 +297,8 @@ namespace GoodbyeDiscord.Services
         {
             if (!s.TargetedMode) return null;
             var hosts = InputValidator.ParseHosts(s.TargetSites);
-            if (hosts.Count == 0) return null;
+            if (hosts.Count == 0)
+                throw new InvalidOperationException("Targeted mode requires at least one valid hostname.");
 
             Directory.CreateDirectory(AppPaths.UserDataDirectory);
             var tmp = AppPaths.TargetListPath + ".tmp";

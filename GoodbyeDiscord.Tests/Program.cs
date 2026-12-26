@@ -1,5 +1,7 @@
 using System.IO;
 using System.IO.Compression;
+using System.Diagnostics;
+using System.Security.Principal;
 using System.Text.Json;
 using GoodbyeDiscord.Models;
 using GoodbyeDiscord.Services;
@@ -194,6 +196,13 @@ Test("BuildArguments uses AdGuard DNS when AdBlockEnabled=true", () =>
     AssertFalse(args.Contains("9.9.9.9"));
 });
 
+Test("BuildArguments fails closed when targeted mode has no target list", () =>
+{
+    var settings = new SettingsFile { TargetedMode = true, TargetSites = "not a valid host" };
+    AssertThrows<InvalidOperationException>(() => GoodbyeDpiService.WriteTargetList(settings));
+    AssertThrows<InvalidOperationException>(() => GoodbyeDpiService.BuildArguments(settings));
+});
+
 // ── 5. BinaryIntegrityService: Fail-Closed Embedded Hashes ─────────
 Test("BinaryIntegrityService verifies real bundled x86 and x86_64 binaries", () =>
 {
@@ -234,6 +243,59 @@ Test("BinaryIntegrityService fails closed on unknown DLL or tampered file", () =
         if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, true);
     }
 });
+
+Test("JobObject terminates its child process when disposed", () =>
+{
+    var startInfo = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"))
+    {
+        CreateNoWindow = true,
+        UseShellExecute = false,
+    };
+    startInfo.ArgumentList.Add("/c");
+    startInfo.ArgumentList.Add("ping 127.0.0.1 -t > nul");
+
+    using var child = Process.Start(startInfo) ?? throw new Exception("Could not start test child process.");
+    using var job = new JobObject();
+    try
+    {
+        AssertTrue(job.AssignProcess(child), "Could not assign child process to a Job Object.");
+        job.Dispose();
+        AssertTrue(child.WaitForExit(5000), "Job Object disposal did not terminate its child process.");
+    }
+    finally
+    {
+        job.Dispose();
+        if (!child.HasExited) child.Kill(entireProcessTree: true);
+    }
+});
+
+if (Environment.GetEnvironmentVariable("GOODBYEDISCORD_RUN_LIVE_TESTS") == "1")
+{
+    Test("Live WinDivert start, health probe, and stop", () =>
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
+            throw new InvalidOperationException("Live WinDivert tests must run elevated.");
+
+        using var exited = new ManualResetEventSlim();
+        using var service = new GoodbyeDpiService();
+        service.UnexpectedExit += (_, _) => exited.Set();
+        try
+        {
+            service.Start(GoodbyeDpiService.BuildArguments(new SettingsFile()));
+            if (exited.Wait(TimeSpan.FromSeconds(2)))
+                throw new InvalidOperationException("GoodbyeDPI exited unexpectedly during the live test.");
+
+            var health = HealthCheckService.CheckAsync().GetAwaiter().GetResult();
+            Console.WriteLine($"[INFO] Live Discord probes: {health.Successful}/{health.Total}.");
+            AssertFalse(exited.IsSet, "GoodbyeDPI exited during the live health probe.");
+        }
+        finally
+        {
+            service.Stop();
+        }
+    });
+}
 
 // ── 6. UpdateService: URL Allowlist & Zip Slip Protection ──────────
 Test("UpdateService allows only HTTPS GitHub hosts", () =>
@@ -296,6 +358,21 @@ Test("UpdateService restores the complete previous file set", () =>
     finally
     {
         if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, true);
+    }
+});
+
+Test("UpdateService.CleanUp preserves rollback backups", () =>
+{
+    var backupPath = Path.Combine(AppContext.BaseDirectory, "gd-rollback-retention-" + Guid.NewGuid().ToString("N") + ".gdold");
+    File.WriteAllText(backupPath, "previous version");
+    try
+    {
+        UpdateService.CleanUp();
+        AssertTrue(File.Exists(backupPath), "Startup cleanup removed the rollback backup.");
+    }
+    finally
+    {
+        if (File.Exists(backupPath)) File.Delete(backupPath);
     }
 });
 

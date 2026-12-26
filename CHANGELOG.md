@@ -1,10 +1,14 @@
 # Changelog
 
-## 2.1.3 - Unreleased
+## 2.1.3 - 2026-12-26
 
 ### Improved
 - Diagnostic exports redact user paths, machine names, and security identifiers from both the summary and included log files.
 - Portable rollback stages the current files and restores the previous file set as one recoverable operation.
+- GoodbyeDPI startup now fails closed if process containment cannot be established, and targeted mode rejects an empty or invalid host list.
+- Startup cleanup preserves portable rollback backups.
+- The setup wizard's optional Launch action runs with the installer's elevated credentials, avoiding the post-install Win32 740 error.
+- A legacy portable ZIP asset is included so the reissued v2.1.1 and v2.1.2 updaters can discover v2.1.3.
 - Windows CI now runs the focused tests and validates a self-contained release publish.
 
 ## 2.1.2 - 2026-12-25

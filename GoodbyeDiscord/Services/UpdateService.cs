@@ -500,16 +500,6 @@ namespace GoodbyeDiscord.Services
                         catch (Exception ex) { Logger.Debug("[Update] " + ex.Message); }
                     }
                 }
-                foreach (var folder in new[] { "", "essentials", "local" })
-                {
-                    var dir = Path.Combine(AppPaths.AppBaseDirectory, folder);
-                    if (!Directory.Exists(dir)) continue;
-                    var depth = folder == "" ? SearchOption.TopDirectoryOnly : SearchOption.AllDirectories;
-                    foreach (var file in Directory.GetFiles(dir, "*" + BackupSuffix, depth))
-                    {
-                        try { File.Delete(file); } catch (Exception ex) { Logger.Debug("[Update] " + ex.Message); }
-                    }
-                }
             }
             catch (Exception ex) { Logger.Warn("[Update] Clean-up failed.", ex); }
         }

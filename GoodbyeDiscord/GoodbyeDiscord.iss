@@ -4,7 +4,7 @@
 #endif
 
 #ifndef AppVersion
-  #define AppVersion "2.1.2"
+  #define AppVersion "2.1.3"
 #endif
 
 [Setup]
@@ -27,7 +27,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
 SetupIconFile={#SourceRoot}\favicon.ico
-LicenseFile={#SourceRoot}\..\..\LICENSE
+LicenseFile={#SourceRoot}\..\LICENSE
 UsePreviousAppDir=yes
 
 [Languages]
