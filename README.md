@@ -6,7 +6,7 @@
 
 **Lightweight, security-hardened Windows DPI bypass client optimized for Discord and unrestricted web access.**
 
-`v2.1.3` &nbsp;·&nbsp; `.NET 10` &nbsp;·&nbsp; `Windows x64` &nbsp;·&nbsp; `10 Languages` &nbsp;·&nbsp; [`MIT License`](LICENSE)
+`v2.1.4` &nbsp;·&nbsp; `.NET 10` &nbsp;·&nbsp; `Windows x64` &nbsp;·&nbsp; `10 Languages` &nbsp;·&nbsp; [`MIT License`](LICENSE)
 
 <br />
 
@@ -14,33 +14,35 @@
 
 </div>
 
-## Screenshots
+## Preview & Screenshots
 
 <p align="center">
-  <img src="assets/screenshots/connected-en.png" alt="Connected state" width="280" />
-  &nbsp;&nbsp;
-  <img src="assets/screenshots/disconnected-en.png" alt="Disconnected state" width="280" />
+  <img src="assets/screenshots/demo-en.gif" alt="Goodbye Discord live preview (Home & Settings)" width="240" />
+  &nbsp;
+  <img src="assets/screenshots/connected-en.png" alt="Connected state" width="240" />
+  &nbsp;
+  <img src="assets/screenshots/settings-en.png" alt="Settings panel" width="240" />
 </p>
 
 ## Highlights
 
 | Feature | Description |
 | :--- | :--- |
-| **Modern Windows UI** | Built with `.NET 10` (WPF + WinForms), high-DPI aware (`PerMonitorV2`), with system tray support. |
-| **Presets & Profiles** | Ready-to-use profiles with custom preset import and export (`PresetService`, `PresetImportExportService`). |
-| **Security Hardening** | Binary integrity checks (`BinaryIntegrityService`), child-process containment (`JobObject`), and strict input validation (`InputValidator`). |
-| **Hardened Updater** | GitHub Releases updater restricted to HTTPS and allowed GitHub hosts with SHA-256 verification. |
-| **Autostart & Logging** | Optional Windows startup launch and local logging (`AutostartService`, `Logger`). |
-| **10 Built-in Languages** | `en-US`, `tr-TR`, `de-DE`, `el-GR`, `es-ES`, `fr-FR`, `pt-PT`, `ru-RU`, `zh-CN`, `zh-TW`. |
+| **Modern Windows UI** | Built with `.NET 10` (WPF + WinForms), high-DPI aware (`PerMonitorV2`), tray minimize, and global toggle hotkey (`Ctrl+Alt+G`). |
+| **Presets, Finder & Multi-Engine** | Ready-to-use ISP profiles, region-aware `ProfileFinder`, custom preset import/export, and optional Zapret (`winws.exe`) UDP/Voice desync support. |
+| **Discord Health & WinDivert Repair** | Live TLS + Discord Voice/UDP (STUN) + DoH DNS poisoning checks, one-click WinDivert driver repair, and sanitized diagnostics export. |
+| **Network & VPN Awareness** | Per-network best-profile memory, optional auto-pause on active VPN adapters (WireGuard, WARP, OpenVPN, Tailscale), and CLI IPC (`--connect`, `--disconnect`, `--toggle`, `--profile`). |
+| **Security Hardening** | Fail-closed binary integrity checks (`BinaryIntegrityService`), child-process containment (`JobObject`), strict input validation (`InputValidator`), and safe `.gdrollback` updates. |
+| **10 Built-in Languages** | 100% key parity across `en-US`, `tr-TR`, `de-DE`, `el-GR`, `es-ES`, `fr-FR`, `pt-PT`, `ru-RU`, `zh-CN`, `zh-TW`. |
 
 ## Quick Start
 
 1. Open the **Releases** page and choose:
-   - `GoodbyeDiscord-v2.1.3-Setup-win-x64.exe` for a standard Windows installation.
-   - `GoodbyeDiscord-v2.1.3-Portable-win-x64.zip` for a folder-based portable copy.
+   - `GoodbyeDiscord-v2.1.4-Setup-win-x64.exe` for a standard Windows installation.
+   - `GoodbyeDiscord-v2.1.4-Portable-win-x64.zip` for a folder-based portable copy.
 2. *(Optional)* Verify the archive's integrity in PowerShell:
    ```powershell
-   Get-FileHash .\GoodbyeDiscord-v2.1.3-Setup-win-x64.exe -Algorithm SHA256
+   Get-FileHash .\GoodbyeDiscord-v2.1.4-Setup-win-x64.exe -Algorithm SHA256
    ```
    Compare the result with `SHA256SUMS.txt` beside the downloaded package.
 3. Extract the entire archive into a folder.
@@ -52,7 +54,7 @@
 > The release archive is published as **self-contained**, so you do **not** need to install the .NET Runtime separately.
 
 > [!NOTE]
-> The latest release is **v2.1.3**. The `main` branch contains its source; release-specific source snapshots remain available through GitHub tags and Releases.
+> The latest release is **v2.1.4**. The `main` branch contains its source; release-specific source snapshots remain available through GitHub tags and Releases.
 
 > [!IMPORTANT]
 > Existing v2.1.1 and v2.1.2 installations cannot discover updates until you manually install a reissued package or v2.1.3 once. Reissued packages have the update feed enabled. In v2.1.3, enabling **Download updates automatically** checks at startup and every six hours and downloads updates; installing one still requires confirmation.
@@ -66,12 +68,12 @@ cd GoodbyeDiscord
 .\publish.ps1
 ```
 
-This builds the self-contained app, portable ZIP, setup EXE, and `SHA256SUMS.txt` under `GoodbyeDiscord\publish\`. The current development source produces v2.1.3 packages.
+This builds the self-contained app, portable ZIP, setup EXE, and `SHA256SUMS.txt` under `GoodbyeDiscord\publish\`. The current development source produces v2.1.4 packages.
 
 <details>
 <summary><strong>Enabling In-App Auto-Updates</strong></summary>
 
-This repository is configured to check releases from `sunqfuu/GoodbyeDiscord`. For a fork, change `ReleasesUrl` in `GoodbyeDiscord/Services/UpdateService.cs` to your own release feed:
+This repository is configured to check releases from `sunqfu/GoodbyeDiscord`. For a fork, change `ReleasesUrl` in `GoodbyeDiscord/Services/UpdateService.cs` to your own release feed:
 
 1. Set `ReleasesUrl` in `GoodbyeDiscord/Services/UpdateService.cs`:
    ```csharp

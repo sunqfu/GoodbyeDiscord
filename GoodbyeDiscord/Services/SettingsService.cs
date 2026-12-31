@@ -36,7 +36,8 @@ namespace GoodbyeDiscord.Services
                 var info = new FileInfo(FilePath);
                 if (info.Length > MaxSettingsBytes)
                 {
-                    Logger.Error($"Settings file too large ({info.Length} bytes). Using defaults.");
+                    Logger.Error($"Settings file too large ({info.Length} bytes). Backing up and using defaults.");
+                    BackupCorruptFile();
                     Data = new SettingsFile();
                     ApplyDefaults();
                     return;
@@ -48,23 +49,43 @@ namespace GoodbyeDiscord.Services
             }
             catch (Exception ex)
             {
-                Logger.Error($"Error loading settings from '{FilePath}'. Using defaults.", ex);
+                Logger.Error($"Error loading settings from '{FilePath}'. Backing up and using defaults.", ex);
+                BackupCorruptFile();
                 Data = new SettingsFile();
                 ApplyDefaults();
             }
         }
 
+        private static void BackupCorruptFile()
+        {
+            try
+            {
+                if (!File.Exists(FilePath)) return;
+                var backup = $"{FilePath}.corrupt-{DateTime.UtcNow:yyyyMMdd-HHmmss}.bak";
+                File.Copy(FilePath, backup, overwrite: true);
+                Logger.Warn($"Backed up corrupt settings to '{backup}'.");
+            }
+            catch (Exception ex)
+            {
+                Logger.Debug($"Could not back up corrupt settings file: {ex.Message}");
+            }
+        }
+
         private static void Sanitize(SettingsFile data)
         {
-            if (!InputValidator.IsValidLanguageCode(data.Language)) data.Language = "en-US";
-            if (!string.IsNullOrEmpty(data.Modeset) && !InputValidator.IsModeset(data.Modeset)) data.Modeset = "";
-            if (!string.IsNullOrEmpty(data.TTL) && !InputValidator.IsTtl(data.TTL)) data.TTL = "";
-            if (!string.IsNullOrEmpty(data.V4Address) && !InputValidator.IsIp(data.V4Address)) data.V4Address = "";
-            if (!string.IsNullOrEmpty(data.V6Address) && !InputValidator.IsIp(data.V6Address)) data.V6Address = "";
-            if (!string.IsNullOrEmpty(data.V4Port) && !InputValidator.IsPort(data.V4Port)) data.V4Port = "";
-            if (!string.IsNullOrEmpty(data.V6Port) && !InputValidator.IsPort(data.V6Port)) data.V6Port = "";
+            data.Language = InputValidator.IsValidLanguageCode(data.Language) ? data.Language.Trim() : "en-US";
+            data.Modeset = InputValidator.IsModeset(data.Modeset) ? data.Modeset.Trim() : "";
+            data.TTL = InputValidator.IsTtl(data.TTL) ? data.TTL.Trim() : "";
+            data.V4Address = InputValidator.IsIp(data.V4Address) ? data.V4Address.Trim() : "";
+            data.V6Address = InputValidator.IsIp(data.V6Address) ? data.V6Address.Trim() : "";
+            data.V4Port = InputValidator.IsPort(data.V4Port) ? data.V4Port.Trim() : "";
+            data.V6Port = InputValidator.IsPort(data.V6Port) ? data.V6Port.Trim() : "";
             data.ExtraArgs = InputValidator.TryNormalizeExtraArgs(data.ExtraArgs, out var extra) ? extra : "";
             data.TargetSites ??= "";
+            data.TargetProfile = string.IsNullOrWhiteSpace(data.TargetProfile) ? "Custom" : data.TargetProfile.Trim();
+            data.PreferredEngine = string.Equals(data.PreferredEngine, "zapret", StringComparison.OrdinalIgnoreCase)
+                ? "zapret"
+                : "goodbyedpi";
         }
 
         /// <summary>Returns to factory settings, keeping only the language.</summary>

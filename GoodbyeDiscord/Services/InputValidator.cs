@@ -14,9 +14,12 @@ namespace GoodbyeDiscord.Services
     {
         public const int MaxHostCount = 5000;
 
-        // Modeset is a GoodbyeDPI switch token from "-1" to "-99" (rejects "-0").
-        [GeneratedRegex(@"^-[1-9][0-9]?$", RegexOptions.CultureInvariant)]
+        // Modeset is a GoodbyeDPI switch token from "-1" to "-9" (rejects "-0" and out-of-range values).
+        [GeneratedRegex(@"^-[1-9]$", RegexOptions.CultureInvariant)]
         private static partial Regex ModesetRegex();
+
+        [GeneratedRegex(@"^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$", RegexOptions.CultureInvariant)]
+        private static partial Regex CanonicalIpv4Regex();
 
         // RFC 1123 hostname (at least one dot, lowercase ASCII, IDN/punycode allowed).
         [GeneratedRegex(@"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$", RegexOptions.CultureInvariant)]
@@ -59,8 +62,22 @@ namespace GoodbyeDiscord.Services
         public static bool IsPort(string? v) =>
             !string.IsNullOrWhiteSpace(v) && int.TryParse(v.Trim(), out var p) && p > 0 && p <= 65535;
 
-        public static bool IsIp(string? v) =>
-            !string.IsNullOrWhiteSpace(v) && IPAddress.TryParse(v.Trim(), out _);
+        public static bool IsIp(string? v)
+        {
+            if (string.IsNullOrWhiteSpace(v)) return false;
+            var trimmed = v.Trim();
+            if (trimmed.Contains('%')) return false;
+            if (trimmed.Contains(':'))
+                return IPAddress.TryParse(trimmed, out var ip6) && ip6.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6;
+            return CanonicalIpv4Regex().IsMatch(trimmed);
+        }
+
+        public static bool HasTtlConflict(string? ttl, string? extraArgs)
+        {
+            if (!IsTtl(ttl) || string.IsNullOrWhiteSpace(extraArgs)) return false;
+            return TryParseExtraArgs(extraArgs, out var tokens)
+                && tokens.Any(t => string.Equals(t, "--auto-ttl", StringComparison.Ordinal));
+        }
 
         public static bool IsValidLanguageCode(string? v) =>
             !string.IsNullOrWhiteSpace(v) && v.Length <= 24 && LanguageCodeRegex().IsMatch(v);
@@ -198,7 +215,7 @@ namespace GoodbyeDiscord.Services
             return hosts;
         }
 
-        /// <summary>Strips CR/LF and other ASCII control characters to prevent log injection.</summary>
+        /// <summary>Strips CR/LF, ASCII/C1 control characters, and Unicode bidi overrides to prevent log injection.</summary>
         public static string SanitizeForLog(string? value, int maxLength = 512)
         {
             if (string.IsNullOrEmpty(value)) return "";
@@ -208,7 +225,9 @@ namespace GoodbyeDiscord.Services
             {
                 var c = value[i];
                 if (c == '\r' || c == '\n' || c == '\t') sb.Append(' ');
-                else if (c < 0x20 || c == 0x7F) sb.Append('?');
+                else if (c < 0x20 || c == 0x7F || (c >= 0x80 && c <= 0x9F)
+                    || (c >= '\u202A' && c <= '\u202E')
+                    || (c >= '\u2066' && c <= '\u2069')) sb.Append('?');
                 else sb.Append(c);
             }
             if (value.Length > maxLength) sb.Append("...");

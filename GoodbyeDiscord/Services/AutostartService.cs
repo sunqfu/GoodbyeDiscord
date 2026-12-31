@@ -35,14 +35,20 @@ namespace GoodbyeDiscord.Services
         {
             if (!enabled)
             {
-                if (Run("/query", "/tn", TaskName).Code == 0)
-                    RunOrThrow("/delete", "/tn", TaskName, "/f");
+                var (code, error) = Run("/delete", "/tn", TaskName, "/f");
+                if (code != 0 && !error.Contains("cannot find", StringComparison.OrdinalIgnoreCase)
+                    && !error.Contains("bulamıyor", StringComparison.OrdinalIgnoreCase))
+                    Logger.Debug($"[Autostart] Delete returned {code}: {error}");
                 return;
             }
 
             var exe = Environment.ProcessPath ?? throw new InvalidOperationException("Unknown program path.");
-            Directory.CreateDirectory(AppPaths.UserDataDirectory);
-            var xmlPath = Path.Combine(AppPaths.UserDataDirectory, $"autostart-{Guid.NewGuid():N}.xml");
+            if (string.Equals(Path.GetFileName(exe), "dotnet.exe", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Autostart cannot be registered when running through dotnet.exe.");
+
+            var tempDir = Path.Combine(Path.GetTempPath(), "GoodbyeDiscord-autostart");
+            Directory.CreateDirectory(tempDir);
+            var xmlPath = Path.Combine(tempDir, $"autostart-{Guid.NewGuid():N}.xml");
             File.WriteAllText(xmlPath, BuildXml(exe, Sid), Encoding.Unicode);
             try { RunOrThrow("/create", "/tn", TaskName, "/xml", xmlPath, "/f"); }
             finally
@@ -62,7 +68,7 @@ namespace GoodbyeDiscord.Services
                 <?xml version="1.0" encoding="UTF-16"?>
                 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
                   <Triggers>
-                    <LogonTrigger><Enabled>true</Enabled><UserId>{escapedSid}</UserId></LogonTrigger>
+                    <LogonTrigger><Enabled>true</Enabled><Delay>PT3S</Delay><UserId>{escapedSid}</UserId></LogonTrigger>
                   </Triggers>
                   <Principals>
                     <Principal id="Author">

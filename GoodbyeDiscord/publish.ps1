@@ -19,7 +19,7 @@ if (-not [string]::IsNullOrWhiteSpace($certificateThumbprint)) {
     $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Filter signtool.exe -Recurse -ErrorAction SilentlyContinue |
         Sort-Object FullName -Descending | Select-Object -First 1
     if ($null -eq $signtool) { throw 'Authenticode signing requested but signtool.exe was not found.' }
-    & $signtool.FullName sign /fd SHA256 /sha1 $certificateThumbprint /tr 'http://timestamp.digicert.com' /td SHA256 (Join-Path $files 'GoodbyeDiscord.exe')
+    & $signtool.FullName sign /fd SHA256 /sha1 $certificateThumbprint /tr 'https://timestamp.digicert.com' /td SHA256 (Join-Path $files 'GoodbyeDiscord.exe')
     if ($LASTEXITCODE -ne 0) { throw 'Authenticode signing failed.' }
 }
 
@@ -38,7 +38,7 @@ if (-not [string]::IsNullOrWhiteSpace($certificateThumbprint)) {
     $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Filter signtool.exe -Recurse -ErrorAction SilentlyContinue |
         Sort-Object FullName -Descending | Select-Object -First 1
     if ($null -eq $signtool) { throw 'Authenticode signing requested but signtool.exe was not found.' }
-    & $signtool.FullName sign /fd SHA256 /sha1 $certificateThumbprint /tr 'http://timestamp.digicert.com' /td SHA256 $setupExe
+    & $signtool.FullName sign /fd SHA256 /sha1 $certificateThumbprint /tr 'https://timestamp.digicert.com' /td SHA256 $setupExe
     if ($LASTEXITCODE -ne 0) { throw 'Setup signing failed.' }
 }
 

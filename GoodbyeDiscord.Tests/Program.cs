@@ -57,12 +57,14 @@ void AssertThrows<TEx>(Action action, string msg = "") where TEx : Exception
 }
 
 // ── 1. InputValidator: Modeset, TTL, Port, IP, Digits ──────────────
-Test("IsModeset accepts -1..-99 and rejects -0/injection", () =>
+Test("IsModeset accepts -1..-9 and rejects -0/-10/-99/injection", () =>
 {
     AssertTrue(InputValidator.IsModeset("-1"));
     AssertTrue(InputValidator.IsModeset("-5"));
-    AssertTrue(InputValidator.IsModeset("-99"));
+    AssertTrue(InputValidator.IsModeset("-9"));
     AssertFalse(InputValidator.IsModeset("-0"));
+    AssertFalse(InputValidator.IsModeset("-10"));
+    AssertFalse(InputValidator.IsModeset("-99"));
     AssertFalse(InputValidator.IsModeset("-100"));
     AssertFalse(InputValidator.IsModeset("-5 --blacklist evil.txt"));
     AssertFalse(InputValidator.IsModeset("5"));
@@ -90,12 +92,22 @@ Test("IsPort accepts 1..65535 and rejects 0/65536", () =>
     AssertFalse(InputValidator.IsPort("-1"));
 });
 
-Test("IsIp accepts IPv4/IPv6 and rejects hostnames/injection", () =>
+Test("IsIp accepts canonical IPv4/IPv6 and rejects non-canonical/hostnames/injection", () =>
 {
     AssertTrue(InputValidator.IsIp("9.9.9.9"));
     AssertTrue(InputValidator.IsIp("2620:fe::fe"));
+    AssertFalse(InputValidator.IsIp("12345"));
+    AssertFalse(InputValidator.IsIp("10.1"));
+    AssertFalse(InputValidator.IsIp("fe80::1%eth0"));
     AssertFalse(InputValidator.IsIp("discord.com"));
     AssertFalse(InputValidator.IsIp("9.9.9.9 --blacklist c:\\x"));
+});
+
+Test("HasTtlConflict detects --set-ttl + --auto-ttl collision", () =>
+{
+    AssertTrue(InputValidator.HasTtlConflict("5", "--auto-ttl 1-4-10"));
+    AssertFalse(InputValidator.HasTtlConflict("", "--auto-ttl 1-4-10"));
+    AssertFalse(InputValidator.HasTtlConflict("5", "-f 2 -e 5 --native-frag"));
 });
 
 Test("IsDigitsOnly accepts ASCII digits only (rejects Unicode digits)", () =>
@@ -523,6 +535,89 @@ Test("LocalizationService loads tr-TR and en-US with all required keys", () =>
     // Path traversal attempt falls back safely
     loc.CurrentLanguage = "..\\..\\evil";
     AssertEqual("en-US", loc.CurrentLanguage);
+});
+
+Test("All 10 locale files have 100% key and placeholder parity with en-US", () =>
+{
+    var localDir = Path.Combine(AppContext.BaseDirectory, "local");
+    var files = Directory.GetFiles(localDir, "*.json");
+    AssertTrue(files.Length >= 10, $"Expected at least 10 locale files, found {files.Length}.");
+
+    var en = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(Path.Combine(localDir, "en-US.json")))!;
+    var placeholderRegex = new System.Text.RegularExpressions.Regex(@"\{\d+\}");
+
+    foreach (var file in files)
+    {
+        var dict = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(file))!;
+        foreach (var (key, enVal) in en)
+        {
+            AssertTrue(dict.TryGetValue(key, out var val) && !string.IsNullOrEmpty(val),
+                $"{Path.GetFileName(file)} missing key '{key}'.");
+            var enPlaceholders = placeholderRegex.Matches(enVal).Select(m => m.Value).OrderBy(x => x).ToArray();
+            var valPlaceholders = placeholderRegex.Matches(val!).Select(m => m.Value).OrderBy(x => x).ToArray();
+            AssertEqual(string.Join(",", enPlaceholders), string.Join(",", valPlaceholders),
+                $"{Path.GetFileName(file)} placeholder mismatch for '{key}'.");
+        }
+    }
+});
+
+// ── 11. v2.1.4 + Phase 2/3 Regression Tests ────────────────────────
+Test("UpdateService stores rollback backups outside essentials/goodbyedpi/<arch>", () =>
+{
+    var tempRoot = Path.Combine(Path.GetTempPath(), "gd-rollback-arch-" + Guid.NewGuid().ToString("N"));
+    var staged = Path.Combine(tempRoot, "staged");
+    var installed = Path.Combine(tempRoot, "installed");
+    Directory.CreateDirectory(Path.Combine(staged, "essentials", "goodbyedpi", "x86_64"));
+    Directory.CreateDirectory(Path.Combine(installed, "essentials", "goodbyedpi", "x86_64"));
+    try
+    {
+        File.WriteAllText(Path.Combine(installed, "essentials", "goodbyedpi", "x86_64", "goodbyedpi.exe"), "old");
+        File.WriteAllText(Path.Combine(staged, "essentials", "goodbyedpi", "x86_64", "goodbyedpi.exe"), "new");
+        File.WriteAllText(Path.Combine(staged, "new-feature.txt"), "added");
+
+        UpdateService.ReplaceFiles(staged, installed);
+        var archFiles = Directory.GetFiles(Path.Combine(installed, "essentials", "goodbyedpi", "x86_64"));
+        AssertEqual(1, archFiles.Length, "Rollback backup must NOT pollute essentials/goodbyedpi/x86_64.");
+        AssertTrue(File.Exists(Path.Combine(installed, "new-feature.txt")));
+
+        AssertTrue(UpdateService.RestorePreviousFiles(installed));
+        AssertEqual("old", File.ReadAllText(Path.Combine(installed, "essentials", "goodbyedpi", "x86_64", "goodbyedpi.exe")));
+        AssertFalse(File.Exists(Path.Combine(installed, "new-feature.txt")), "Newly added file should be removed on rollback.");
+    }
+    finally
+    {
+        if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, true);
+    }
+});
+
+Test("DiagnosticsService redacts forward-slash paths and uses word boundaries", () =>
+{
+    var sample = "path=C:/Users/Alice/Desktop/test.txt sid=S-1-5-21-1-2-3";
+    var clean = DiagnosticsService.SanitizeDiagnosticText(sample);
+    AssertFalse(clean.Contains("Alice", StringComparison.OrdinalIgnoreCase));
+    AssertTrue(clean.Contains("[REDACTED-USER-PATH]"));
+    AssertTrue(clean.Contains("[REDACTED-SID]"));
+});
+
+Test("NetworkContextService detects VPN adapters and ZapretEngineService builds UDP/TCP args", () =>
+{
+    AssertTrue(NetworkContextService.IsVpnAdapterName("CloudflareWARP", "Wintun Userspace Tunnel"));
+    AssertTrue(NetworkContextService.IsVpnAdapterName("wg0", "WireGuard Tunnel"));
+    AssertFalse(NetworkContextService.IsVpnAdapterName("Ethernet", "Realtek PCIe GbE Family Controller"));
+
+    var args = ZapretEngineService.BuildArguments(new SettingsFile { TTL = "4" }, @"C:\list.txt");
+    AssertTrue(args.Contains("--wf-udp=443,50000-65535"));
+    AssertTrue(args.Contains("--dpi-desync-ttl=4"));
+    AssertTrue(args.Contains("--hostlist=C:\\list.txt"));
+});
+
+Test("CliIpcService extracts CLI flags safely", () =>
+{
+    AssertTrue(CliIpcService.TryExtractCliCommand(["--connect"], out var c1));
+    AssertEqual("connect", c1);
+    AssertTrue(CliIpcService.TryExtractCliCommand(["--profile", "Turkey Superonline"], out var c2));
+    AssertEqual("profile:Turkey Superonline", c2);
+    AssertFalse(CliIpcService.TryExtractCliCommand(["--autostart"], out _));
 });
 
 Environment.SetEnvironmentVariable("GOODBYEDISCORD_DATA", originalDataDirectory);

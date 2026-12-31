@@ -18,6 +18,14 @@ namespace GoodbyeDiscord.Services
         private static readonly Lazy<string> _logDirectory = new(InitializeLogDirectory);
         private const long MaxFileBytes = 5 * 1024 * 1024; // 5 MB
         private const int MaxFiles = 7;
+        private static int _writesSinceRotationCheck;
+
+        public static Level MinLevel { get; set; } =
+#if DEBUG
+            Level.Debug;
+#else
+            Level.Info;
+#endif
 
         public static string LogDirectory => _logDirectory.Value;
 
@@ -66,20 +74,30 @@ namespace GoodbyeDiscord.Services
 
         public static void Write(Level level, string message, Exception? ex)
         {
+            if (level < MinLevel) return;
             try
             {
                 var sb = new StringBuilder(256);
-                sb.Append(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff"))
-                  .Append(" [").Append(level.ToString().ToUpperInvariant()).Append("] ")
+                sb.Append(DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss.fff"))
+                  .Append("Z [").Append(level.ToString().ToUpperInvariant()).Append("] ")
                   .Append(InputValidator.SanitizeForLog(message, 4096));
-                if (ex != null)
+                var cur = ex;
+                var depth = 0;
+                while (cur != null && depth++ < 5)
                 {
                     sb.AppendLine();
-                    sb.Append(ex.GetType().FullName)
+                    if (depth > 1) sb.Append(" ---> ");
+                    sb.Append(cur.GetType().FullName)
                       .Append(": ")
-                      .Append(InputValidator.SanitizeForLog(ex.Message, 2048))
-                      .AppendLine();
-                    sb.Append(ex.StackTrace);
+                      .Append(InputValidator.SanitizeForLog(cur.Message, 2048));
+                    if (cur is System.ComponentModel.Win32Exception w32)
+                        sb.Append($" (Win32={w32.NativeErrorCode})");
+                    if (!string.IsNullOrWhiteSpace(cur.StackTrace))
+                    {
+                        sb.AppendLine();
+                        sb.Append(InputValidator.SanitizeForLog(cur.StackTrace, 2048));
+                    }
+                    cur = cur.InnerException;
                 }
                 var line = sb.ToString();
 
@@ -88,7 +106,11 @@ namespace GoodbyeDiscord.Services
                 lock (_gate)
                 {
                     var path = GetCurrentFilePath();
-                    RotateIfNeeded(path);
+                    if (++_writesSinceRotationCheck >= 25 || !File.Exists(path))
+                    {
+                        _writesSinceRotationCheck = 0;
+                        RotateIfNeeded(path);
+                    }
                     File.AppendAllText(path, line + Environment.NewLine, Encoding.UTF8);
                 }
             }

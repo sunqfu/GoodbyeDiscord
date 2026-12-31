@@ -117,13 +117,25 @@ namespace GoodbyeDiscord.Services
                 return false;
             }
 
-            if (Directory.GetDirectories(archDirectory).Length > 0)
+            string[] subdirs;
+            string[] files;
+            try
+            {
+                subdirs = Directory.GetDirectories(archDirectory);
+                files = Directory.GetFiles(archDirectory);
+            }
+            catch (Exception ex)
+            {
+                Logger.Error($"INTEGRITY FAILURE: Could not enumerate directory '{archDirectory}'.", ex);
+                return false;
+            }
+
+            if (subdirs.Length > 0)
             {
                 Logger.Error($"INTEGRITY FAILURE: Unexpected subdirectory inside '{archDirectory}'.");
                 return false;
             }
 
-            var files = Directory.GetFiles(archDirectory);
             if (files.Length == 0)
             {
                 Logger.Error($"INTEGRITY FAILURE: Directory is empty: '{archDirectory}'.");

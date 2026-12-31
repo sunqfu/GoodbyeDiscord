@@ -22,3 +22,4 @@ desktop.ini
 # Runtime / temp files
 *.log
 *.gdold
+**/.gdrollback/

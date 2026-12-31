@@ -19,9 +19,12 @@ namespace GoodbyeDiscord.Services
     /// </summary>
     public static partial class UpdateService
     {
-        private const string ReleasesUrl = "https://api.github.com/repos/sunqfuu/GoodbyeDiscord/releases?per_page=30";
+        private const string ReleasesUrl = "https://api.github.com/repos/sunqfu/GoodbyeDiscord/releases?per_page=30";
         private const string ExeName = "GoodbyeDiscord.exe";
         private const string BackupSuffix = ".gdold";
+        private const string RollbackFolderName = ".gdrollback";
+        private const string RollbackManifestName = ".manifest.json";
+        private const long MaxApiResponseBytes = 2L * 1024 * 1024;
         private const long MaxPackageBytes = 500L * 1024 * 1024;
         private const long MaxExtractedBytes = 750L * 1024 * 1024;
         private const int MaxZipEntries = 500;
@@ -86,7 +89,7 @@ namespace GoodbyeDiscord.Services
         }
 
         public static Version CurrentVersion { get; } =
-            ThreePart(Assembly.GetExecutingAssembly().GetName().Version ?? new Version(2, 0, 0));
+            ThreePart(Assembly.GetExecutingAssembly().GetName().Version ?? new Version(2, 1, 4));
 
         private static string StagingDirectory => Path.Combine(AppPaths.UserDataDirectory, "update");
 
@@ -109,12 +112,44 @@ namespace GoodbyeDiscord.Services
             }
 
             using var http = HttpClientFactory.Create(TimeSpan.FromSeconds(15), allowAutoRedirect: false);
-            using var response = await GetWithValidatedRedirectsAsync(http, ReleasesUrl, HttpCompletionOption.ResponseContentRead).ConfigureAwait(false);
+            using var response = await GetWithValidatedRedirectsAsync(http, ReleasesUrl, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
-            var json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+            if (response.Content.Headers.ContentLength > MaxApiResponseBytes)
+                throw new InvalidDataException("Update metadata response exceeded maximum size.");
+            await using var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+            using var ms = new MemoryStream();
+            var buf = new byte[16 * 1024];
+            int n;
+            while ((n = await stream.ReadAsync(buf).ConfigureAwait(false)) > 0)
+            {
+                if (ms.Length + n > MaxApiResponseBytes)
+                    throw new InvalidDataException("Update metadata response exceeded maximum size.");
+                ms.Write(buf, 0, n);
+            }
+            var json = System.Text.Encoding.UTF8.GetString(ms.ToArray());
             var best = SelectNewest(json, current ?? CurrentVersion);
             Logger.Info(best == null ? $"[Update] Up to date ({CurrentVersion})." : $"[Update] Found {best.Version}.");
             return best;
+        }
+
+        public static bool VerifyFileSha256(string filePath, string expectedSha256)
+        {
+            if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath) || string.IsNullOrWhiteSpace(expectedSha256))
+                return false;
+            try
+            {
+                var attrs = File.GetAttributes(filePath);
+                if (attrs.HasFlag(FileAttributes.ReparsePoint) || attrs.HasFlag(FileAttributes.Directory))
+                    return false;
+                var expected = Convert.FromHexString(expectedSha256);
+                using var fs = File.OpenRead(filePath);
+                var actual = SHA256.HashData(fs);
+                return CryptographicOperations.FixedTimeEquals(actual, expected);
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         public static UpdateInfo? SelectNewest(string releasesJson, Version current)
@@ -123,12 +158,22 @@ namespace GoodbyeDiscord.Services
                 releasesJson,
                 new JsonSerializerOptions { MaxDepth = 8 }) ?? [];
 
-            return releases
+            var matched = releases
                 .Where(r => !r.Draft && !r.Prerelease)
                 .SelectMany(r => r.Assets ?? [])
                 .Select(a => (Asset: a, Match: AssetName().Match(a.Name ?? "")))
-                .Where(x => x.Match.Success
-                    && IsAllowedHttpsUrl(x.Asset.Url)
+                .Where(x => x.Match.Success)
+                .ToList();
+
+            foreach (var item in matched)
+            {
+                if (item.Asset.Digest?.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) != true
+                    || item.Asset.Digest.Length != 7 + 64)
+                    Logger.Warn($"[Update] Skipping release asset '{item.Asset.Name}' because SHA-256 digest is missing or invalid.");
+            }
+
+            return matched
+                .Where(x => IsAllowedHttpsUrl(x.Asset.Url)
                     && x.Asset.Digest?.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) == true
                     && x.Asset.Digest.Length == 7 + 64)
                 .Select(x => new UpdateInfo(
@@ -263,7 +308,10 @@ namespace GoodbyeDiscord.Services
                 var setupInfo = FileVersionInfo.GetVersionInfo(packagePath);
                 var setupVersion = new Version(setupInfo.FileMajorPart, setupInfo.FileMinorPart, setupInfo.FileBuildPart);
                 if (setupVersion != update.Version)
+                {
+                    try { File.Delete(packagePath); } catch { /* ignore */ }
                     throw new InvalidDataException($"Release says {update.Version} but setup contains {setupVersion}.");
+                }
 
                 Logger.Info($"[Update] Setup package {update.Version} downloaded and verified.");
                 return packagePath;
@@ -333,10 +381,18 @@ namespace GoodbyeDiscord.Services
         public static bool CanInstall =>
             string.Equals(Path.GetFileName(Environment.ProcessPath), ExeName, StringComparison.OrdinalIgnoreCase);
 
+        private static string GetRollbackDirectory(string targetDir) =>
+            Path.Combine(Path.GetFullPath(targetDir), RollbackFolderName);
+
         public static void ReplaceFiles(string sourceDir, string targetDir)
         {
             var targetRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(targetDir)) + Path.DirectorySeparatorChar;
-            var replaced = new List<(string Target, string? Backup)>();
+            var rollbackDir = GetRollbackDirectory(targetDir);
+            if (Directory.Exists(rollbackDir))
+                Directory.Delete(rollbackDir, recursive: true);
+
+            var replaced = new List<(string Rel, string Target, string? Backup)>();
+            var addedFiles = new List<string>();
             try
             {
                 foreach (var source in Directory.GetFiles(sourceDir, "*", SearchOption.AllDirectories))
@@ -352,12 +408,23 @@ namespace GoodbyeDiscord.Services
                     if (File.Exists(target))
                     {
                         if (SameContent(source, target)) continue;
-                        backup = target + BackupSuffix;
-                        File.Delete(backup);
-                        File.Move(target, backup);
+                        backup = Path.Combine(rollbackDir, rel);
+                        Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
+                        File.Move(target, backup, overwrite: true);
                     }
-                    replaced.Add((target, backup));
+                    else
+                    {
+                        addedFiles.Add(rel);
+                    }
+                    replaced.Add((rel, target, backup));
                     File.Copy(source, target);
+                }
+
+                if (replaced.Count > 0)
+                {
+                    Directory.CreateDirectory(rollbackDir);
+                    var manifestPath = Path.Combine(rollbackDir, RollbackManifestName);
+                    File.WriteAllText(manifestPath, JsonSerializer.Serialize(new RollbackManifest { AddedFiles = addedFiles }));
                 }
                 Logger.Info($"[Update] Replaced {replaced.Count} file(s).");
             }
@@ -365,14 +432,15 @@ namespace GoodbyeDiscord.Services
             {
                 for (var i = replaced.Count - 1; i >= 0; i--)
                 {
-                    var (target, backup) = replaced[i];
+                    var (_, target, backup) = replaced[i];
                     try
                     {
                         File.Delete(target);
-                        if (backup != null) File.Move(backup, target);
+                        if (backup != null && File.Exists(backup)) File.Move(backup, target, overwrite: true);
                     }
                     catch (Exception ex) { Logger.Error($"[Update] Could not restore '{target}'.", ex); }
                 }
+                try { if (Directory.Exists(rollbackDir)) Directory.Delete(rollbackDir, recursive: true); } catch { }
                 throw;
             }
         }
@@ -380,13 +448,102 @@ namespace GoodbyeDiscord.Services
         public static bool HasPreviousFiles(string targetDir)
         {
             if (!Directory.Exists(targetDir)) return false;
+            var rollbackDir = GetRollbackDirectory(targetDir);
+            if (Directory.Exists(rollbackDir)
+                && Directory.EnumerateFiles(rollbackDir, "*", SearchOption.AllDirectories)
+                    .Any(f => !string.Equals(Path.GetFileName(f), RollbackManifestName, StringComparison.OrdinalIgnoreCase)))
+                return true;
             return Directory.EnumerateFiles(targetDir, "*" + BackupSuffix, SearchOption.AllDirectories).Any();
         }
 
         public static bool RestorePreviousFiles(string targetDir)
         {
             var targetRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(targetDir)) + Path.DirectorySeparatorChar;
-            var backups = Directory.GetFiles(targetRoot, "*" + BackupSuffix, SearchOption.AllDirectories)
+            var rollbackDir = GetRollbackDirectory(targetDir);
+
+            if (Directory.Exists(rollbackDir))
+            {
+                var rollbackRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rollbackDir)) + Path.DirectorySeparatorChar;
+                var backups = Directory.GetFiles(rollbackDir, "*", SearchOption.AllDirectories)
+                    .Where(f => !string.Equals(Path.GetFileName(f), RollbackManifestName, StringComparison.OrdinalIgnoreCase))
+                    .Select(backup =>
+                    {
+                        var rel = Path.GetRelativePath(rollbackRoot, backup);
+                        var target = Path.GetFullPath(Path.Combine(targetRoot, rel));
+                        if (!target.StartsWith(targetRoot, StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidDataException($"Rollback path escapes install folder: {rel}");
+                        return (Backup: backup, Target: target, StagedCurrent: target + ".gdrollback-" + Guid.NewGuid().ToString("N"));
+                    })
+                    .ToArray();
+
+                if (backups.Length > 0)
+                {
+                    var staged = new List<(string Target, string StagedCurrent)>();
+                    var restored = new List<(string Backup, string Target)>();
+                    try
+                    {
+                        foreach (var item in backups)
+                        {
+                            if (!File.Exists(item.Target)) continue;
+                            File.Move(item.Target, item.StagedCurrent);
+                            staged.Add((item.Target, item.StagedCurrent));
+                        }
+                        foreach (var item in backups)
+                        {
+                            Directory.CreateDirectory(Path.GetDirectoryName(item.Target)!);
+                            File.Move(item.Backup, item.Target, overwrite: true);
+                            restored.Add((item.Backup, item.Target));
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Error("[Update] Rollback failed; restoring pre-rollback state.", ex);
+                        foreach (var item in restored.AsEnumerable().Reverse())
+                        {
+                            try { File.Move(item.Target, item.Backup, overwrite: true); } catch { }
+                        }
+                        foreach (var item in staged.AsEnumerable().Reverse())
+                        {
+                            try
+                            {
+                                if (File.Exists(item.Target)) File.Delete(item.Target);
+                                File.Move(item.StagedCurrent, item.Target);
+                            }
+                            catch { }
+                        }
+                        return false;
+                    }
+
+                    // Remove newly added files recorded in the rollback manifest.
+                    var manifestPath = Path.Combine(rollbackDir, RollbackManifestName);
+                    if (File.Exists(manifestPath))
+                    {
+                        try
+                        {
+                            var manifest = JsonSerializer.Deserialize<RollbackManifest>(File.ReadAllText(manifestPath));
+                            foreach (var rel in manifest?.AddedFiles ?? [])
+                            {
+                                var addedPath = Path.GetFullPath(Path.Combine(targetRoot, rel));
+                                if (addedPath.StartsWith(targetRoot, StringComparison.OrdinalIgnoreCase) && File.Exists(addedPath))
+                                    File.Delete(addedPath);
+                            }
+                        }
+                        catch (Exception ex) { Logger.Warn("[Update] Could not clean up added files on rollback.", ex); }
+                    }
+
+                    foreach (var item in staged)
+                    {
+                        try { File.Delete(item.StagedCurrent); } catch { }
+                    }
+                    try { Directory.Delete(rollbackDir, recursive: true); } catch { }
+
+                    Logger.Info("[Update] Previous portable files restored.");
+                    return true;
+                }
+            }
+
+            // Legacy *.gdold rollback support for upgrades from v2.1.3 or earlier.
+            var legacyBackups = Directory.GetFiles(targetRoot, "*" + BackupSuffix, SearchOption.AllDirectories)
                 .Select(backup =>
                 {
                     var target = Path.GetFullPath(backup[..^BackupSuffix.Length]);
@@ -395,64 +552,56 @@ namespace GoodbyeDiscord.Services
                     return (Backup: backup, Target: target, StagedCurrent: target + ".gdrollback-" + Guid.NewGuid().ToString("N"));
                 })
                 .ToArray();
-            if (backups.Length == 0) return false;
+            if (legacyBackups.Length == 0) return false;
 
-            var staged = new List<(string Target, string StagedCurrent)>();
-            var restored = new List<(string Backup, string Target)>();
+            var legacyStaged = new List<(string Target, string StagedCurrent)>();
+            var legacyRestored = new List<(string Backup, string Target)>();
             try
             {
-                foreach (var item in backups)
+                foreach (var item in legacyBackups)
                 {
                     if (!File.Exists(item.Target)) continue;
                     File.Move(item.Target, item.StagedCurrent);
-                    staged.Add((item.Target, item.StagedCurrent));
+                    legacyStaged.Add((item.Target, item.StagedCurrent));
                 }
 
-                foreach (var item in backups)
+                foreach (var item in legacyBackups)
                 {
                     File.Move(item.Backup, item.Target);
-                    restored.Add((item.Backup, item.Target));
+                    legacyRestored.Add((item.Backup, item.Target));
                 }
             }
             catch (Exception ex)
             {
-                Logger.Error("[Update] Rollback failed; restoring files to their pre-rollback state.", ex);
-                var recoveryFailed = false;
-                foreach (var item in restored.AsEnumerable().Reverse())
+                Logger.Error("[Update] Legacy rollback failed; restoring pre-rollback state.", ex);
+                foreach (var item in legacyRestored.AsEnumerable().Reverse())
                 {
-                    try { File.Move(item.Target, item.Backup); }
-                    catch (Exception recoveryError)
-                    {
-                        recoveryFailed = true;
-                        Logger.Error($"[Update] Could not return '{item.Target}' to its rollback backup.", recoveryError);
-                    }
+                    try { File.Move(item.Target, item.Backup); } catch { }
                 }
-                foreach (var item in staged.AsEnumerable().Reverse())
+                foreach (var item in legacyStaged.AsEnumerable().Reverse())
                 {
                     try
                     {
                         if (File.Exists(item.Target)) File.Delete(item.Target);
                         File.Move(item.StagedCurrent, item.Target);
                     }
-                    catch (Exception recoveryError)
-                    {
-                        recoveryFailed = true;
-                        Logger.Error($"[Update] Could not restore current file '{item.Target}'.", recoveryError);
-                    }
+                    catch { }
                 }
-                if (recoveryFailed)
-                    Logger.Error("[Update] Rollback recovery was incomplete; staged files were retained where possible.");
                 return false;
             }
 
-            foreach (var item in staged)
+            foreach (var item in legacyStaged)
             {
-                try { File.Delete(item.StagedCurrent); }
-                catch (Exception ex) { Logger.Warn($"[Update] Could not remove staged file '{item.StagedCurrent}'.", ex); }
+                try { File.Delete(item.StagedCurrent); } catch { }
             }
 
-            Logger.Info("[Update] Previous portable files restored.");
+            Logger.Info("[Update] Previous portable files restored (legacy).");
             return true;
+        }
+
+        private sealed class RollbackManifest
+        {
+            public List<string> AddedFiles { get; set; } = [];
         }
 
         private static bool SameContent(string a, string b)
@@ -478,14 +627,19 @@ namespace GoodbyeDiscord.Services
         {
             try
             {
-                if (Directory.Exists(StagingDirectory))
+                if (Directory.Exists(StagingDirectory)
+                    && !File.GetAttributes(StagingDirectory).HasFlag(FileAttributes.ReparsePoint))
                 {
                     foreach (var file in Directory.GetFiles(StagingDirectory, "*", SearchOption.AllDirectories))
                     {
                         if (file.EndsWith(".part", StringComparison.OrdinalIgnoreCase)
                             || file.EndsWith(".part.meta", StringComparison.OrdinalIgnoreCase))
                             continue;
-                        try { File.Delete(file); }
+                        try
+                        {
+                            if (!File.GetAttributes(file).HasFlag(FileAttributes.ReparsePoint))
+                                File.Delete(file);
+                        }
                         catch (Exception ex) { Logger.Debug("[Update] " + ex.Message); }
                     }
 
@@ -494,7 +648,8 @@ namespace GoodbyeDiscord.Services
                     {
                         try
                         {
-                            if (!Directory.EnumerateFileSystemEntries(dir).Any())
+                            if (!File.GetAttributes(dir).HasFlag(FileAttributes.ReparsePoint)
+                                && !Directory.EnumerateFileSystemEntries(dir).Any())
                                 Directory.Delete(dir);
                         }
                         catch (Exception ex) { Logger.Debug("[Update] " + ex.Message); }

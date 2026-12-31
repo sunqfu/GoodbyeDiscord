@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Windows;
 using GoodbyeDiscord.Services;
@@ -11,7 +12,9 @@ public partial class App : System.Windows.Application
     private bool _mutexOwned;
     private EventWaitHandle? _showSignal;
     private RegisteredWaitHandle? _showRegistration;
+    private CliIpcService? _ipc;
     private MainViewModel? _viewModel;
+    private volatile bool _exiting;
 
     public static bool IsAdmin { get; private set; }
 
@@ -25,10 +28,15 @@ public partial class App : System.Windows.Application
 
         var autostarted = e.Args.Contains(AutostartService.Argument, StringComparer.OrdinalIgnoreCase);
         var updated = e.Args.Contains(UpdateService.UpdatedArgument, StringComparer.OrdinalIgnoreCase);
+        var hasCliCommand = CliIpcService.TryExtractCliCommand(e.Args, out var cliCommand);
 
         if (!ClaimSingleInstance(waitForPrevious: updated))
         {
-            if (!autostarted)
+            if (hasCliCommand)
+            {
+                _ = CliIpcService.TrySendCommand(cliCommand);
+            }
+            else if (!autostarted)
             {
                 try { _showSignal?.Set(); }
                 catch (Exception ex) { Logger.Debug($"Could not signal existing instance: {ex.Message}"); }
@@ -45,28 +53,51 @@ public partial class App : System.Windows.Application
         MainWindow = window;
 
         _showRegistration = ThreadPool.RegisterWaitForSingleObject(_showSignal!,
-            (_, _) => Dispatcher.InvokeAsync(window.ShowFromTray), null, Timeout.Infinite, executeOnlyOnce: false);
+            (_, _) =>
+            {
+                if (_exiting) return;
+                Dispatcher.InvokeAsync(() =>
+                {
+                    if (!_exiting && window.IsLoaded) window.ShowFromTray();
+                });
+            }, null, Timeout.Infinite, executeOnlyOnce: false);
+
+        _ipc = new CliIpcService(cmd =>
+        {
+            if (_exiting) return;
+            Dispatcher.InvokeAsync(() => _ = viewModel.HandleCliCommandAsync(cmd));
+        });
 
         if (autostarted) NotificationService.Instance.EnsureVisible();
         else window.Show();
 
         // Warm OS file cache for GoodbyeDPI integrity check so the first click connects faster.
-        _ = Task.Run(() =>
+        if (RuntimeInformation.OSArchitecture != Architecture.Arm64)
         {
-            var archDir = System.IO.Path.Combine(
-                AppPaths.AppBaseDirectory, "essentials", "goodbyedpi",
-                Environment.Is64BitOperatingSystem ? "x86_64" : "x86");
-            _ = BinaryIntegrityService.VerifyDirectory(archDir);
-        });
+            _ = Task.Run(() =>
+            {
+                var archDir = System.IO.Path.Combine(
+                    AppPaths.AppBaseDirectory, "essentials", "goodbyedpi",
+                    Environment.Is64BitOperatingSystem ? "x86_64" : "x86");
+                _ = BinaryIntegrityService.VerifyDirectory(archDir);
+            });
+        }
 
-        _ = InitializeViewModelAsync(viewModel, autostarted, e.Args.Contains(UpdateService.ActivateArgument, StringComparer.OrdinalIgnoreCase));
+        var forceActivate = e.Args.Contains(UpdateService.ActivateArgument, StringComparer.OrdinalIgnoreCase)
+            || string.Equals(cliCommand, "connect", StringComparison.OrdinalIgnoreCase);
+        _ = InitializeViewModelAsync(viewModel, autostarted, forceActivate, hasCliCommand ? cliCommand : null);
     }
 
-    private static async Task InitializeViewModelAsync(MainViewModel viewModel, bool autostarted, bool forceActivate)
+    private static async Task InitializeViewModelAsync(MainViewModel viewModel, bool autostarted, bool forceActivate, string? initialCliCommand)
     {
         try
         {
             await viewModel.InitializeAsync(autostarted, forceActivate);
+            if (!string.IsNullOrWhiteSpace(initialCliCommand)
+                && !string.Equals(initialCliCommand, "connect", StringComparison.OrdinalIgnoreCase))
+            {
+                await viewModel.HandleCliCommandAsync(initialCliCommand);
+            }
         }
         catch (Exception ex)
         {
@@ -139,6 +170,9 @@ public partial class App : System.Windows.Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _exiting = true;
+        _ipc?.Dispose();
+        _ipc = null;
         if (_viewModel != null)
         {
             _viewModel.Dispose();

@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.1.4 - 2026-12-29
+
+### Fixed
+- Updated official GitHub Releases update feed URL to `sunqfu/GoodbyeDiscord`.
+- Portable rollback backups are now stored in `.gdrollback/` outside `essentials/goodbyedpi/<arch>/` so `BinaryIntegrityService` never rejects an updated install, and newly added files are cleaned up on rollback.
+- `RollbackUpdate` now stops the active bypass before restoring files, and `HasRollbackAvailable` is cached instead of scanning disk on every UI command requery.
+- Staged setup installers are re-verified against their SHA-256 digest immediately before launch, invalid setup files are deleted, and `UpdateService.CheckAsync` caps metadata response size to 2 MB.
+- Editing `TargetSites` or `SelectedTargetProfile` while connected now restarts the bypass live using a normalized content hash.
+- `ProfileFinder` respects user `TargetedMode`/`AdBlockEnabled` settings, uses region-aware probe sets, and no longer overwrites the active profile on `0/22` offline scans.
+- Fixed `NetworkChange` reconnect `ObjectDisposedException` race, shortcut/tray `CanExecute` bypass, `StopAsync` re-entrancy, `ProfileHistory` layout, update banner overlap with Settings, Space key input in numeric fields, GDI tray icon leak, and `DiagnosticsService` word-boundary/forward-slash redaction.
+
+### Security
+- Removed unconditional `DefaultProxyCredentials = CredentialCache.DefaultCredentials` in `HttpClientFactory` to prevent NTLM/Kerberos leaks on untrusted/WPAD networks.
+- Tightened `InputValidator` (`Modeset` restricted to `-1..-9`, canonical IPv4/IPv6 check, TTL vs `--auto-ttl` conflict detection, C1/bidi log sanitization) and added corrupt `settings.json` automatic backups.
+- Switched Authenticode timestamping in `publish.ps1` to HTTPS.
+
+### Added
+- Multi-engine `IDpiEngine` architecture with optional Zapret (`essentials/zapret/winws.exe`) UDP/QUIC/Discord Voice desync support.
+- `WinDivertService` one-click driver repair (`Repair WinDivert`), Discord Voice/UDP STUN & DoH DNS poisoning diagnostics, and one-click `Copy diagnostics`.
+- Network-aware per-network best-profile memory and optional `Auto-pause on VPN` (`WireGuard`, `OpenVPN`, `Cloudflare WARP`, `Tailscale`, etc.).
+- Discord-style `Close to tray`, optional `Launch Discord on connect`, custom profile deletion & import deduplication, global hotkey (`Ctrl+Alt+G`), and CLI IPC flags (`--connect`, `--disconnect`, `--toggle`, `--profile <name>`).
+- 100% key and placeholder parity across all 10 localization files (117 keys) with automated CI test coverage and Turkish Inno Setup language support.
+- Performance improvements: `PacketField` pauses when covered by Settings or unfocused and replaces per-frame `PushOpacity` layers with frozen alpha brushes; uptime timer pauses when hidden in tray.
+
 ## 2.1.3 - 2026-12-26
 
 ### Improved

@@ -26,11 +26,9 @@ namespace GoodbyeDiscord.Services
                 },
             };
 
-            if (handler.Proxy != null)
-            {
-                handler.DefaultProxyCredentials = CredentialCache.DefaultCredentials;
-            }
-
+            // Do not attach CredentialCache.DefaultCredentials unconditionally:
+            // WebRequest.GetSystemWebProxy() is never null, so sending default
+            // credentials risks leaking NTLM/Kerberos hashes on untrusted/WPAD networks.
             var client = new HttpClient(handler, disposeHandler: true)
             {
                 Timeout = timeout ?? TimeSpan.FromSeconds(30),

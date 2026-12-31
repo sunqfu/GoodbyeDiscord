@@ -12,8 +12,10 @@ namespace GoodbyeDiscord.Services
 
         private readonly NotifyIcon _notifyIcon;
         private readonly ContextMenuStrip _contextMenu;
+        private Icon? _ownedIcon;
         private EventHandler? _doubleClickHandler;
         private CancelEventHandler? _openingHandler;
+        private bool _disposed;
 
         private NotificationService()
         {
@@ -25,7 +27,8 @@ namespace GoodbyeDiscord.Services
             {
                 var executablePath = Environment.ProcessPath
                     ?? System.IO.Path.Combine(AppContext.BaseDirectory, "GoodbyeDiscord.exe");
-                _notifyIcon.Icon = Icon.ExtractAssociatedIcon(executablePath);
+                _ownedIcon = Icon.ExtractAssociatedIcon(executablePath);
+                _notifyIcon.Icon = _ownedIcon ?? SystemIcons.Application;
             }
             catch
             {
@@ -37,12 +40,14 @@ namespace GoodbyeDiscord.Services
 
         public void EnsureVisible()
         {
+            if (_disposed) return;
             try { _notifyIcon.Visible = true; }
             catch { /* ignore */ }
         }
 
         public void SetDoubleClickAction(Action action)
         {
+            if (_disposed) return;
             if (_doubleClickHandler != null)
                 _notifyIcon.DoubleClick -= _doubleClickHandler;
             _doubleClickHandler = (_, _) => action?.Invoke();
@@ -52,6 +57,7 @@ namespace GoodbyeDiscord.Services
         /// <summary>Fills the tray menu. Labels are localization keys, read each time it opens.</summary>
         public void SetMenu(params (string Key, Action Action)[] items)
         {
+            if (_disposed) return;
             _contextMenu.Items.Clear();
             if (_openingHandler != null)
                 _contextMenu.Opening -= _openingHandler;
@@ -74,15 +80,22 @@ namespace GoodbyeDiscord.Services
             _contextMenu.Opening += _openingHandler;
         }
 
-        public void SetStatus(string text) => _notifyIcon.Text = text.Length > 63 ? text[..63] : text;
+        public void SetStatus(string text)
+        {
+            if (_disposed || string.IsNullOrEmpty(text)) return;
+            _notifyIcon.Text = text.Length > 63 ? text[..63] : text;
+        }
 
         public void ShowNotification(string title, string content, ToolTipIcon icon = ToolTipIcon.Info)
         {
+            if (_disposed) return;
             _notifyIcon.ShowBalloonTip(3000, title, content, icon);
         }
 
         public void Dispose()
         {
+            if (_disposed) return;
+            _disposed = true;
             if (_doubleClickHandler != null)
                 _notifyIcon.DoubleClick -= _doubleClickHandler;
             if (_openingHandler != null)
@@ -90,6 +103,8 @@ namespace GoodbyeDiscord.Services
             _notifyIcon.Visible = false;
             _notifyIcon.Dispose();
             _contextMenu.Dispose();
+            _ownedIcon?.Dispose();
+            _ownedIcon = null;
         }
     }
 }

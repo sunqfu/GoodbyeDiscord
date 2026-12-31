@@ -10,7 +10,6 @@
                 <ResourceDictionary Source="/Resources/Theme.xaml"/>
             </ResourceDictionary.MergedDictionaries>
             <converters:BoolToVisibilityConverter x:Key="BoolToVisibility"/>
-            <converters:StringFormatConverter x:Key="StringFormat"/>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

@@ -12,7 +12,16 @@ namespace GoodbyeDiscord;
 
 public partial class MainWindow : Window
 {
+    private const int HotkeyIdToggle = 0x4744;
+    private const uint ModAlt = 0x0001;
+    private const uint ModControl = 0x0002;
+    private const uint VkG = 0x47;
+    private const int WmHotkey = 0x0312;
+
     private readonly MainViewModel _vm;
+    private HwndSource? _hwndSource;
+    private bool _hotkeyRegistered;
+    private bool _forceExit;
 
     public MainWindow(MainViewModel viewModel)
     {
@@ -24,10 +33,17 @@ public partial class MainWindow : Window
         tray.SetDoubleClickAction(ShowFromTray);
         tray.SetMenu(
             ("Show", ShowFromTray),
-            ("ToggleConnection", () => _vm.ToggleCommand.Execute(null)),
-            ("Exit", Close));
+            ("ToggleConnection", () => { if (_vm.ToggleCommand.CanExecute(null)) _vm.ToggleCommand.Execute(null); }),
+            ("Exit", ExitApplication));
 
         _vm.PropertyChanged += OnViewModelChanged;
+        Activated += (_, _) => UpdatePacketFieldPause();
+        Deactivated += (_, _) => UpdatePacketFieldPause();
+        IsVisibleChanged += (_, _) =>
+        {
+            _vm.SetWindowVisibility(IsVisible);
+            UpdatePacketFieldPause();
+        };
     }
 
     public void ShowFromTray()
@@ -35,6 +51,19 @@ public partial class MainWindow : Window
         Show();
         WindowState = WindowState.Normal;
         Activate();
+        _vm.SetWindowVisibility(true);
+        UpdatePacketFieldPause();
+    }
+
+    private void ExitApplication()
+    {
+        _forceExit = true;
+        Close();
+    }
+
+    private void UpdatePacketFieldPause()
+    {
+        PacketCanvas.IsPaused = !IsVisible || _vm.IsSettingsOpen || !IsActive;
     }
 
     private void OnViewModelChanged(object? sender, PropertyChangedEventArgs e)
@@ -46,6 +75,7 @@ public partial class MainWindow : Window
                 break;
             case nameof(MainViewModel.IsSettingsOpen):
                 AnimateSettings(_vm.IsSettingsOpen);
+                UpdatePacketFieldPause();
                 break;
         }
     }
@@ -89,7 +119,7 @@ public partial class MainWindow : Window
             SettingsScroll.ScrollToTop();
         }
 
-        var width = ActualWidth;
+        var width = ActualWidth > 0 ? ActualWidth : Width;
         var slide = new DoubleAnimation(open ? 0 : width, TimeSpan.FromSeconds(MotionEnabled ? 0.34 : 0))
         {
             From = open ? width : null,
@@ -103,40 +133,85 @@ public partial class MainWindow : Window
             };
         }
         SettingsShift.BeginAnimation(TranslateTransform.XProperty, slide);
-        // The home view drifts the other way, which reads as depth.
         Animate(HomeShift, TranslateTransform.XProperty, open ? -70 : 0, 0.34);
         HomeView.IsEnabled = !open;
     }
 
-    // ── Window chrome ─────────────────────────────────────
+    // ── Window chrome & Global Hotkey ─────────────────────
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
+        var handle = new WindowInteropHelper(this).Handle;
         const int cornerPreference = 33;
         var round = 2;
-        _ = DwmSetWindowAttribute(new WindowInteropHelper(this).Handle, cornerPreference, ref round, sizeof(int));
-        // Matches the state reached while the window was still hidden in the tray.
+        _ = DwmSetWindowAttribute(handle, cornerPreference, ref round, sizeof(int));
+
+        _hwndSource = HwndSource.FromHwnd(handle);
+        _hwndSource?.AddHook(WndProc);
+        _hotkeyRegistered = RegisterHotKey(handle, HotkeyIdToggle, ModControl | ModAlt, VkG);
+        if (!_hotkeyRegistered)
+            Logger.Debug("[Hotkey] Could not register global hotkey Ctrl+Alt+G (already in use).");
+
         if (_vm.IsRunning) AnimateConnection(true);
+        UpdatePacketFieldPause();
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WmHotkey && wParam.ToInt32() == HotkeyIdToggle)
+        {
+            if (_vm.ToggleCommand.CanExecute(null))
+                _vm.ToggleCommand.Execute(null);
+            handled = true;
+        }
+        return IntPtr.Zero;
     }
 
     private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
-    private void Close_Click(object sender, RoutedEventArgs e) => Close();
+    private void Close_Click(object sender, RoutedEventArgs e)
+    {
+        if (_vm.Settings.CloseToTray)
+        {
+            Hide();
+            _vm.SetWindowVisibility(false);
+            return;
+        }
+        Close();
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (!_forceExit && _vm.Settings.CloseToTray)
+        {
+            e.Cancel = true;
+            Hide();
+            _vm.SetWindowVisibility(false);
+            return;
+        }
+        base.OnClosing(e);
+    }
 
     protected override void OnPreviewKeyDown(System.Windows.Input.KeyEventArgs e)
     {
         var ctrl = (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control;
         if (ctrl && e.Key == Key.T)
         {
-            _vm.ToggleCommand.Execute(null);
+            if (_vm.ToggleCommand.CanExecute(null)) _vm.ToggleCommand.Execute(null);
             e.Handled = true;
         }
         else if (ctrl && e.Key == Key.OemComma)
         {
-            _vm.OpenSettingsCommand.Execute(null);
+            if (_vm.OpenSettingsCommand.CanExecute(null)) _vm.OpenSettingsCommand.Execute(null);
             e.Handled = true;
         }
         else if (e.Key == Key.F11)
@@ -144,10 +219,9 @@ public partial class MainWindow : Window
             WindowState = WindowState.Minimized;
             e.Handled = true;
         }
-        else
-        if (e.Key == Key.Escape && _vm.IsSettingsOpen)
+        else if (e.Key == Key.Escape && _vm.IsSettingsOpen)
         {
-            _vm.CloseSettingsCommand.Execute(null);
+            if (_vm.CloseSettingsCommand.CanExecute(null)) _vm.CloseSettingsCommand.Execute(null);
             e.Handled = true;
         }
         base.OnPreviewKeyDown(e);
@@ -155,18 +229,33 @@ public partial class MainWindow : Window
 
     protected override void OnStateChanged(EventArgs e)
     {
-        if (WindowState == WindowState.Minimized) Hide();
+        if (WindowState == WindowState.Minimized)
+        {
+            Hide();
+            _vm.SetWindowVisibility(false);
+        }
         base.OnStateChanged(e);
     }
 
     protected override void OnClosed(EventArgs e)
     {
+        if (_hotkeyRegistered && _hwndSource != null)
+        {
+            _ = UnregisterHotKey(_hwndSource.Handle, HotkeyIdToggle);
+            _hotkeyRegistered = false;
+        }
+        _hwndSource?.RemoveHook(WndProc);
         _vm.PropertyChanged -= OnViewModelChanged;
         base.OnClosed(e);
         System.Windows.Application.Current.Shutdown();
     }
 
     // ── Numeric fields ────────────────────────────────────
+
+    private void NumericOnly_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == Key.Space) e.Handled = true;
+    }
 
     private void NumericOnly_PreviewTextInput(object sender, TextCompositionEventArgs e)
         => e.Handled = !InputValidator.IsDigitsOnly(e.Text);

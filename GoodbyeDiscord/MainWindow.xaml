@@ -67,7 +67,7 @@
 
                 <!-- Center visualizer + hero power button -->
                 <Grid Grid.Row="1">
-                    <controls:PacketField IsActive="{Binding IsRunning}" Margin="0,20"/>
+                    <controls:PacketField x:Name="PacketCanvas" IsActive="{Binding IsRunning}" Margin="0,20"/>
 
                     <!-- Outer soft ring -->
                     <Ellipse Width="196" Height="196" Stroke="#1CFFFFFF" StrokeThickness="1" IsHitTestVisible="False"/>
@@ -227,6 +227,9 @@
                         <CheckBox Content="{Binding [LaunchOnStart], Source={x:Static services:LocalizationService.Instance}}" IsChecked="{Binding Settings.LaunchOnStart}"/>
                         <CheckBox Content="{Binding [ActivateOnStart], Source={x:Static services:LocalizationService.Instance}}" IsChecked="{Binding Settings.ActivateOnStart}"/>
                         <CheckBox Content="{Binding [AutoRestartOnCrash], Source={x:Static services:LocalizationService.Instance}}" IsChecked="{Binding Settings.AutoRestartOnCrash}"/>
+                        <CheckBox Content="{Binding [CloseToTray], Source={x:Static services:LocalizationService.Instance}}" IsChecked="{Binding Settings.CloseToTray}"/>
+                        <CheckBox Content="{Binding [LaunchDiscordOnConnect], Source={x:Static services:LocalizationService.Instance}}" IsChecked="{Binding Settings.LaunchDiscordOnConnect}"/>
+                        <CheckBox Content="{Binding [AutoPauseOnVpn], Source={x:Static services:LocalizationService.Instance}}" IsChecked="{Binding Settings.AutoPauseOnVpn}"/>
                         <TextBlock Text="{Binding [Language], Source={x:Static services:LocalizationService.Instance}}" Style="{StaticResource FieldLabel}"/>
                         <ComboBox ItemsSource="{Binding AvailableLanguages}" SelectedValue="{Binding SelectedLanguage}" SelectedValuePath="Code"
                                   DisplayMemberPath="Name" AutomationProperties.Name="{Binding [Language], Source={x:Static services:LocalizationService.Instance}}"/>
@@ -238,7 +241,7 @@
                         <ComboBox ItemsSource="{Binding TargetProfiles}" SelectedItem="{Binding SelectedTargetProfile}"
                                   AutomationProperties.Name="{Binding [TargetProfile], Source={x:Static services:LocalizationService.Instance}}" Margin="0,0,0,8"/>
                         <TextBox Text="{Binding Settings.TargetSites, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" Height="130"
-                                 VerticalScrollBarVisibility="Auto" AutomationProperties.Name="{Binding [TargetedMode], Source={x:Static services:LocalizationService.Instance}}"
+                                 VerticalScrollBarVisibility="Auto" AutomationProperties.Name="{Binding [TargetSitesLabel], Source={x:Static services:LocalizationService.Instance}}"
                                  Visibility="{Binding Settings.TargetedMode, Converter={StaticResource BoolToVisibility}}"/>
                         <CheckBox Content="{Binding [EnableAdBlocker], Source={x:Static services:LocalizationService.Instance}}" IsChecked="{Binding Settings.AdBlockEnabled}" Margin="0,6,0,5"/>
                         <TextBlock Text="{Binding [AdBlockHint], Source={x:Static services:LocalizationService.Instance}}" Style="{StaticResource Hint}" Margin="0,0,58,0"/>
@@ -254,6 +257,10 @@
 
                         <Expander Header="{Binding [SectionAdvanced], Source={x:Static services:LocalizationService.Instance}}">
                             <StackPanel>
+                                <TextBlock Text="{Binding [EngineLabel], Source={x:Static services:LocalizationService.Instance}}" Style="{StaticResource FieldLabel}"/>
+                                <ComboBox ItemsSource="{Binding AvailableEngines}" SelectedItem="{Binding SelectedEngine}"
+                                          Margin="0,0,0,10" AutomationProperties.Name="{Binding [EngineLabel], Source={x:Static services:LocalizationService.Instance}}"/>
+                                <CheckBox Content="{Binding [VerboseLogging], Source={x:Static services:LocalizationService.Instance}}" IsChecked="{Binding Settings.VerboseLogging}" Margin="0,0,0,10"/>
                                 <TextBlock Text="{Binding [Preset], Source={x:Static services:LocalizationService.Instance}}" Style="{StaticResource FieldLabel}"/>
                                 <ComboBox ItemsSource="{Binding Presets}" SelectedItem="{Binding SelectedPreset}" DisplayMemberPath="Name"
                                           Tag="{Binding [CustomProfile], Source={x:Static services:LocalizationService.Instance}}" Margin="0,0,0,14" AutomationProperties.Name="{Binding [Preset], Source={x:Static services:LocalizationService.Instance}}"/>
@@ -276,21 +283,24 @@
                                     <StackPanel Grid.Column="2">
                                         <TextBlock Text="{Binding [TTL], Source={x:Static services:LocalizationService.Instance}}" Style="{StaticResource FieldLabel}"/>
                                         <TextBox Text="{Binding Settings.TTL, UpdateSourceTrigger=PropertyChanged}" MaxLength="3" AutomationProperties.Name="{Binding [TTL], Source={x:Static services:LocalizationService.Instance}}"
-                                                 PreviewTextInput="NumericOnly_PreviewTextInput" DataObject.Pasting="NumericOnly_Pasting"/>
+                                                 PreviewKeyDown="NumericOnly_PreviewKeyDown" PreviewTextInput="NumericOnly_PreviewTextInput" DataObject.Pasting="NumericOnly_Pasting"/>
                                         <TextBlock Text="{Binding [Port], Source={x:Static services:LocalizationService.Instance}}" Style="{StaticResource FieldLabel}"/>
                                         <TextBox Text="{Binding Settings.V4Port, UpdateSourceTrigger=PropertyChanged}" MaxLength="5" AutomationProperties.Name="{Binding [DNSV4Port], Source={x:Static services:LocalizationService.Instance}}"
-                                                 PreviewTextInput="NumericOnly_PreviewTextInput" DataObject.Pasting="NumericOnly_Pasting"/>
+                                                 PreviewKeyDown="NumericOnly_PreviewKeyDown" PreviewTextInput="NumericOnly_PreviewTextInput" DataObject.Pasting="NumericOnly_Pasting"/>
                                         <TextBlock Text="{Binding [Port], Source={x:Static services:LocalizationService.Instance}}" Style="{StaticResource FieldLabel}"/>
                                         <TextBox Text="{Binding Settings.V6Port, UpdateSourceTrigger=PropertyChanged}" MaxLength="5" AutomationProperties.Name="{Binding [DNSV6Port], Source={x:Static services:LocalizationService.Instance}}"
-                                                 PreviewTextInput="NumericOnly_PreviewTextInput" DataObject.Pasting="NumericOnly_Pasting"/>
+                                                 PreviewKeyDown="NumericOnly_PreviewKeyDown" PreviewTextInput="NumericOnly_PreviewTextInput" DataObject.Pasting="NumericOnly_Pasting"/>
                                     </StackPanel>
                                 </Grid>
                                 <WrapPanel>
                                     <Button Content="{Binding [ImportPresets], Source={x:Static services:LocalizationService.Instance}}" Command="{Binding ImportPresetsCommand}" Margin="0,0,8,8"/>
                                     <Button Content="{Binding [ExportPresets], Source={x:Static services:LocalizationService.Instance}}" Command="{Binding ExportPresetsCommand}" Margin="0,0,8,8"/>
+                                    <Button Content="{Binding [DeleteCustomPreset], Source={x:Static services:LocalizationService.Instance}}" Command="{Binding DeleteCustomPresetCommand}" Margin="0,0,8,8"/>
                                     <Button Content="{Binding [OpenLogs], Source={x:Static services:LocalizationService.Instance}}" Command="{Binding OpenLogFolderCommand}" Margin="0,0,8,8"/>
                                     <Button Content="{Binding [ExportDiagnostics], Source={x:Static services:LocalizationService.Instance}}" Command="{Binding ExportDiagnosticsCommand}" Margin="0,0,8,8"/>
+                                    <Button Content="{Binding [CopyDiagnostics], Source={x:Static services:LocalizationService.Instance}}" Command="{Binding CopyDiagnosticsCommand}" Margin="0,0,8,8"/>
                                     <Button Content="{Binding [CheckHealth], Source={x:Static services:LocalizationService.Instance}}" Command="{Binding CheckHealthCommand}" Margin="0,0,8,8"/>
+                                    <Button Content="{Binding [RepairWinDivert], Source={x:Static services:LocalizationService.Instance}}" Command="{Binding RepairWinDivertCommand}" Margin="0,0,8,8"/>
                                     <Button Content="{Binding [RollbackUpdate], Source={x:Static services:LocalizationService.Instance}}" Command="{Binding RollbackUpdateCommand}" Margin="0,0,8,8"/>
                                     <Button Content="{Binding [Reset], Source={x:Static services:LocalizationService.Instance}}" Command="{Binding ResetSettingsCommand}" Margin="0,0,8,8"/>
                                 </WrapPanel>
@@ -302,12 +312,12 @@
                                     <DataTemplate>
                                         <DockPanel Margin="0,3">
                                             <TextBlock Text="{Binding TestedAtUtc, StringFormat={}{0:g}}" DockPanel.Dock="Right" Foreground="{StaticResource Mist}" FontSize="11"/>
-                                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
                                             <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" Margin="8,0">
                                                 <TextBlock Text="{Binding Score}" Foreground="{StaticResource Cyan}"/>
                                                 <TextBlock Text="/" Foreground="{StaticResource Mist}"/>
                                                 <TextBlock Text="{Binding MaxScore}" Foreground="{StaticResource Mist}"/>
                                             </StackPanel>
+                                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
                                         </DockPanel>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
@@ -320,7 +330,7 @@
 
             <!-- Update banner -->
             <Border VerticalAlignment="Top" Margin="12,62,12,0" Background="White" CornerRadius="11" Padding="14,10,10,10"
-                    Visibility="{Binding IsUpdateAvailable, Converter={StaticResource BoolToVisibility}}">
+                    Visibility="{Binding ShowUpdateBanner, Converter={StaticResource BoolToVisibility}}">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition/>
@@ -333,10 +343,12 @@
                             <Border.RenderTransform><ScaleTransform ScaleX="{Binding UpdateProgress}"/></Border.RenderTransform>
                         </Border>
                     </StackPanel>
-                    <Button Grid.Column="1" Content="{Binding [InstallUpdate], Source={x:Static services:LocalizationService.Instance}}" Command="{Binding InstallUpdateCommand}">
+                    <Button Grid.Column="1" Content="{Binding [InstallUpdate], Source={x:Static services:LocalizationService.Instance}}" Command="{Binding InstallUpdateCommand}" Foreground="White">
                         <Button.Template>
                             <ControlTemplate TargetType="Button">
-                                <Border x:Name="Back" Background="{StaticResource Blue}" CornerRadius="8" Padding="14,8"><ContentPresenter/></Border>
+                                <Border x:Name="Back" Background="{StaticResource Blue}" CornerRadius="8" Padding="14,8">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
                                 <ControlTemplate.Triggers>
                                     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Back" Property="Background" Value="#4752E6"/></Trigger>
                                     <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4"/></Trigger>

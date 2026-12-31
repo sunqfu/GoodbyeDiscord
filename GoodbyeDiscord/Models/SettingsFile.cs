@@ -94,6 +94,9 @@ namespace GoodbyeDiscord.Models
         private string _targetSites = string.Join('\n',
             "discord.com", "discord.gg", "discordapp.com", "discordapp.net", "discord.media",
             "discordcdn.com", "discord.app", "discordstatus.com", "dis.gd",
+            "discord.co", "discord.new", "discord.gift", "discord.gifts", "discord.store",
+            "discord.dev", "discordsays.com", "discordactivities.com", "discord-activities.com",
+            "discordpartygames.com",
             "roblox.com", "rbxcdn.com", "wattpad.com", "pastebin.com");
         public string TargetSites
         {
@@ -120,6 +123,41 @@ namespace GoodbyeDiscord.Models
         {
             get => _targetProfile;
             set { _targetProfile = value; OnPropertyChanged(); }
+        }
+
+        private bool _closeToTray = false;
+        public bool CloseToTray
+        {
+            get => _closeToTray;
+            set { _closeToTray = value; OnPropertyChanged(); }
+        }
+
+        private bool _launchDiscordOnConnect = false;
+        public bool LaunchDiscordOnConnect
+        {
+            get => _launchDiscordOnConnect;
+            set { _launchDiscordOnConnect = value; OnPropertyChanged(); }
+        }
+
+        private bool _autoPauseOnVpn = false;
+        public bool AutoPauseOnVpn
+        {
+            get => _autoPauseOnVpn;
+            set { _autoPauseOnVpn = value; OnPropertyChanged(); }
+        }
+
+        private string _preferredEngine = "goodbyedpi";
+        public string PreferredEngine
+        {
+            get => _preferredEngine;
+            set { _preferredEngine = value; OnPropertyChanged(); }
+        }
+
+        private bool _verboseLogging = false;
+        public bool VerboseLogging
+        {
+            get => _verboseLogging;
+            set { _verboseLogging = value; OnPropertyChanged(); }
         }
 
         public bool Matches(Preset p) =>

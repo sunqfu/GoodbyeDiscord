@@ -7,7 +7,7 @@ using GoodbyeDiscord.Models;
 namespace GoodbyeDiscord.Services
 {
     /// <summary>Owns the goodbyedpi.exe child process inside a Windows Job Object.</summary>
-    public sealed class GoodbyeDpiService : IDisposable
+    public sealed class GoodbyeDpiService : IDpiEngine
     {
         // AdGuard's public ad-blocking resolver on its alternate port, which
         // providers that hijack port 53 do not intercept.
@@ -25,6 +25,11 @@ namespace GoodbyeDiscord.Services
         private Process? _process;
         private JobObject? _job;
 
+        public string EngineId => "goodbyedpi";
+        public string DisplayName => "GoodbyeDPI (v0.2.3rc3)";
+        public bool SupportsUdpDesync => false;
+        public bool IsAvailable => RuntimeInformation.OSArchitecture != Architecture.Arm64 && File.Exists(ExePath);
+
         private static string ExePath => Path.Combine(
             AppPaths.AppBaseDirectory, "essentials", "goodbyedpi",
             Environment.Is64BitOperatingSystem ? "x86_64" : "x86", "goodbyedpi.exe");
@@ -40,6 +45,9 @@ namespace GoodbyeDiscord.Services
         /// </summary>
         public void Start(IReadOnlyList<string> arguments)
         {
+            if (RuntimeInformation.OSArchitecture == Architecture.Arm64)
+                throw new PlatformNotSupportedException("Windows ARM64 is not supported by the bundled x86/x64 WinDivert kernel driver.");
+
             lock (_lock)
             {
                 StopLocked();
@@ -147,16 +155,18 @@ namespace GoodbyeDiscord.Services
 
         public void Stop()
         {
-            lock (_lock) StopLocked();
-            FlushDns();
+            bool wasRunning;
+            lock (_lock) wasRunning = StopLocked();
+            if (wasRunning) FlushDns();
         }
 
-        private void StopLocked()
+        private bool StopLocked()
         {
             var proc = _process;
             var job = _job;
             _process = null;
             _job = null;
+            var hadProcess = proc != null;
 
             if (proc != null)
             {
@@ -166,11 +176,13 @@ namespace GoodbyeDiscord.Services
                 Logger.Info("GoodbyeDPI stopped.");
             }
             job?.Dispose();
+            return hadProcess;
         }
 
         /// <summary>
-        /// Removes copies of our own goodbyedpi.exe left over from a crash. Two
-        /// instances would each rewrite the other's packets.
+        /// Removes copies of our own goodbyedpi.exe left over from a crash.
+        /// Fails closed if another external goodbyedpi.exe is already active,
+        /// because two instances rewrite each other's packets and break networking.
         /// </summary>
         private static void KillOrphans()
         {
@@ -186,8 +198,10 @@ namespace GoodbyeDiscord.Services
                 }
                 else
                 {
-                    Logger.Warn($"Another GoodbyeDPI is running (pid {p.Id}, {path ?? "unknown path"}).");
+                    var pid = p.Id;
                     p.Dispose();
+                    Logger.Warn($"Another GoodbyeDPI is running (pid {pid}, {path ?? "unknown path"}).");
+                    throw new InvalidOperationException($"Another goodbyedpi.exe process (PID {pid}) is already running. Close it first to avoid packet conflicts.");
                 }
             }
         }
